@@ -78,15 +78,13 @@ Generated at run time, next to your images:
   Recycle Bin, the freedesktop Trash, or `~/.Trash` respectively. The one
   way to a permanent delete is Windows asking first, where its Recycle Bin
   cannot take a file, and you answering yes.
-- **Python 3.11 or newer** (tested on 3.14; Collect and Analyze also on
-  3.15). No admin rights, no installer. The Embed stage cannot be
-  installed on 3.15 yet: transformers needs PyYAML, which had no 3.15
-  build on 2026-11-12, so keep a 3.11 to 3.14 beside it for Embed. Each
-  stage picks its own interpreter. 3.9 and 3.10 still run every stage,
-  but both are end-of-life and get no fixed Pillow: 13.0.0, which closed
-  41 published vulnerabilities in the image decoders, needs 3.11. Current
-  PyTorch needs 3.11 too. On 3.10 setup installs PyTorch 2.14, and on 3.9
-  it may find no GPU build for Embed, and it says so rather than guessing.
+- **Python 3.11 or newer** (tested on 3.14 and 3.15). No admin rights, no
+  installer. 3.9 and 3.10 still run every stage, but both are end-of-life
+  and get no fixed Pillow: 13.0.0, which closed more than forty published
+  vulnerabilities, a heap overflow in the JPEG decoder among them, needs
+  3.11. Current PyTorch needs 3.11 too. On 3.10 setup installs PyTorch
+  2.14, and on 3.9 it may find no GPU build for Embed, and it says so
+  rather than guessing.
 - Packages, by stage:
 
 | Stage | Needs |
@@ -159,7 +157,8 @@ your hardware; pick one, then `pip install transformers` either way:
 > the index it picks actually carries a torch 2.6 or newer wheel for your
 > Python and platform. A directory can exist with nothing usable in it:
 > `cu134` first appeared holding only torch 2.0 wheels, and `rocm10.1`
-> does today. Torch 2.0 is older than the current transformers accepts.)
+> still did on 2026-12-07. Torch 2.0 is older than the current
+> transformers accepts.)
 > PyTorch 2.15 publishes two CUDA builds, `cu132`, its default, and
 > `cu134`. Setup takes the newer index when both carry the same PyTorch.
 
@@ -180,8 +179,9 @@ your hardware; pick one, then `pip install transformers` either way:
 > would otherwise install nothing from the new index.
 
 > **Setup upgrades an old Pillow.** Every scanned picture goes through
-> Pillow's decoders, and 13.0.0 closed 41 published vulnerabilities in
-> them. The doctor marks an older Pillow `[OLD]`, and setup offers the
+> Pillow's decoders, and 13.0.0 closed more than forty published
+> vulnerabilities, some of them in those decoders. The doctor marks an
+> older Pillow `[OLD]`, and setup offers the
 > upgrade and asks first. On a Python older than 3.11 neither can: Pillow
 > 13 does not install there. On a system-managed Python the system's
 > package manager does it. Pillow 13 also resamples tall, narrow pictures
@@ -212,7 +212,7 @@ anyway. Upstream PyTorch ships no ROCm wheels for Windows at all.
 AMD has since moved on. From ROCm 7.13 it publishes Windows builds of
 PyTorch for more Pythons (3.11 to 3.14 on its install page) through a
 pip index of its own: `stable.repo.amd.com/rocm/whl-next/` held PyTorch
-2.11 to 2.14 for ROCm 10 on 2026-11-12. AMD's
+2.11 to 2.15 for ROCm 10.0 to 10.2 on 2026-12-07. AMD's
 [PyTorch install page](https://rocm.docs.amd.com/projects/ai-ecosystem/en/latest/frameworks/pytorch/install.html)
 has the commands. **Setup does not install those.** This toolkit has not
 been run on them, and setup prints no command it has not seen work. If
@@ -780,12 +780,14 @@ machine.
 - **Analyze found 0 duplicates and wrote "only" a report.** Intended on a
   clean folder. If the run lists stale `Recycle-Duplicates.*` / list files
   from an earlier pass, delete them; they no longer describe reality.
-- **Setup cannot install transformers on Python 3.15.** pip stops at
-  PyYAML, which transformers needs: it had no Python 3.15 build on
-  2026-11-12, and compiling it needs a C compiler. Setup installs Pillow,
-  numpy and OpenCV first, so Collect and Analyze work. For Embed, install
-  Python 3.11 to 3.14 beside it and run setup with that one:
-  `py -3.14 _setup.py`. `Embed-Images.bat` then finds it by itself.
+- **Setup cannot install transformers on a Python that is a few weeks
+  old.** pip stops while building one of the packages transformers needs:
+  that package has no ready-made build for the new Python yet, and
+  compiling it needs a C compiler. PyYAML had none for Python 3.15 until
+  2026-11-20, six weeks after 3.15.0. Setup installs Pillow, numpy and
+  OpenCV first, so Collect and Analyze work. For Embed, run setup with an
+  older Python installed beside it, for example `py -3.14 _setup.py`.
+  `Embed-Images.bat` then finds it by itself.
 - **`pip install torch` says "no matching distribution" on Python 3.14
   or 3.15.** You are on the `cu121` index; it has wheels for neither.
   Use `cu132` (or
@@ -943,7 +945,7 @@ the toolkit through an AI agent, with its own README.
 
 ## Version
 
-**v4.4.4f** (2026-11-12). Full history, including every bug and what it
+**v4.4.4g** (2026-12-08). Full history, including every bug and what it
 taught the tool, lives in [CHANGES.md](CHANGES.md).
 
 Changing it? [CONTRIBUTING.md](CONTRIBUTING.md) has the standard a change

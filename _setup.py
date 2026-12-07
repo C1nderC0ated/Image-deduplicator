@@ -219,7 +219,7 @@ def _wheel_tags():
 # The current transformers switches torch off below this ("PyTorch >= 2.6
 # is required"), so an older wheel installs cleanly and then does nothing.
 # The line moves with transformers: 2.2 in 5.0, 2.4 in 5.10 to 5.14, 2.5 in
-# 5.17 and 5.18, 2.6 in 5.22.
+# 5.17 and 5.18, 2.6 from 5.22 to 5.27.
 MIN_TORCH = (2, 6)
 
 
@@ -528,10 +528,10 @@ def wrong_build(flav, st, vendors):
 # Releases below these have published vulnerabilities in code the toolkit
 # runs on files it did not make: every picture in a scanned folder goes
 # through Pillow's decoders. (floor, the oldest Python the floor installs
-# on). Read from the OSV database on 2026-11-12: 41 advisories were open in
-# Pillow 12.3.0, a heap overflow in the JPEG decoder among them, all fixed
-# in 13.0.0 and none backported. A floor goes stale in the safe direction:
-# a fix newer than it is simply not asked for.
+# on). Read from the OSV database on 2026-12-07: it lists 43 advisories
+# against Pillow 12.3.0, a heap overflow in the JPEG decoder among them, all
+# fixed in 13.0.0 and none backported, and none against 13.0.0. A floor goes
+# stale in the safe direction: a fix newer than it is simply not asked for.
 #
 # Only Pillow is here. OpenCV decodes nothing but the thumbnails the
 # collector made itself, and torch and transformers load one model.
@@ -914,6 +914,9 @@ def pip_base(exe=None, break_system=False):
 
 
 def show_and_run(cmd, assume_yes, what, verb='install'):
+    """Show CMD, ask, run it. True when it ran and succeeded, False when it
+    ran and failed, None when the answer was no: both of the last two are
+    falsy, for the callers that only need to know it did not happen."""
     print('')
     print('  About to %s %s with:' % (verb, what))
     print('    ' + ' '.join(('"%s"' % c if ' ' in c else c) for c in cmd))
@@ -924,7 +927,7 @@ def show_and_run(cmd, assume_yes, what, verb='install'):
             ans = ''
         if ans not in ('y', 'yes'):
             print('  Skipped.')
-            return False
+            return None
     print('')
     rc = subprocess.call(cmd)
     print('')
@@ -1260,20 +1263,26 @@ def main():
     # transformers in a command of its own, and before torch. pip installs
     # all of a command or none of it, so in one command with the rest a
     # transformers that cannot install took Pillow, numpy and OpenCV down
-    # with it: on Python 3.15, where PyYAML (which transformers needs) had
-    # no wheel yet, setup installed nothing and Collect could not run
-    # either. Before torch, so that gigabytes are not downloaded for a stage
-    # that cannot run.
-    if 'transformers' in need and not show_and_run(
-            pip_base(break_system=breaksys) + ['transformers'],
-            args.yes, 'transformers'):
-        print('  Without transformers the Embed stage cannot run in this Python.')
-        print('  Collect and Analyze do not need it.')
-        if sys.version_info[:2] >= (3, 15):
-            print('  If pip stopped at PyYAML: transformers needs it, and PyYAML had')
-            print('  no build for Python 3.15 on 2026-11-12. Until it has one, Embed')
-            print('  needs Python 3.11 to 3.14, or a C compiler for pip to use.')
-        return 1
+    # with it: on Python 3.15, for the six weeks before PyYAML (which
+    # transformers needs) had a wheel for it, setup installed nothing and
+    # Collect could not run either. Before torch, so that gigabytes are not
+    # downloaded for a stage that cannot run.
+    if 'transformers' in need:
+        got = show_and_run(pip_base(break_system=breaksys) + ['transformers'],
+                           args.yes, 'transformers')
+        if not got:
+            print('  Without transformers the Embed stage cannot run in this Python.')
+            print('  Collect and Analyze do not need it.')
+            if got is not None:
+                # pip ran and failed (None is the question answered no). The
+                # cause this note is for comes back with every new Python: a
+                # dependency with no wheel for it yet, which pip then tries
+                # to compile.
+                print('  If pip stopped while building a package, that package has no')
+                print('  ready-made build for Python %d.%d yet. Until it has one, Embed'
+                      % sys.version_info[:2])
+                print('  needs an older Python, or a C compiler for pip to use.')
+            return 1
 
     if 'torch' not in need:
         return 0

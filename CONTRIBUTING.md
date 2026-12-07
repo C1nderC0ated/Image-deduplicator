@@ -36,7 +36,22 @@ narrow pictures in a different order from 12.3: on the truth set 102 of
 and one review entry goes, with no change to the toolkit. Python 3.9 with
 Pillow 10.0.0, numpy 1.24.0 and OpenCV 4.8.0 gives the same bytes as
 Python 3.14 with Pillow 12.3.0, numpy 2.5.1 and OpenCV 5.0.0, and Python
-3.15 the same as 3.14.
+3.15 the same as 3.14. numpy 2.5.5 with OpenCV 5.1.0 gives the same bytes
+as numpy 2.5.4 with OpenCV 5.0.0. All three hold with embeddings and
+without: either way the crop matcher scores more than 8,000 pairs of the
+truth set, so OpenCV is exercised.
+
+On Python 3.15, `-W error` stops the embedder at
+`from transformers import CLIPModel`: a compiled dependency of
+transformers 5.27 raises a DeprecationWarning there, and the embedder then
+reports transformers as not loadable. Limit the filter to the toolkit's
+own code with `-W error::DeprecationWarning:__main__`.
+
+transformers 5.25 and later apply hub kernels when a model loads.
+`embed-images.py` loads CLIP on the CPU and moves it afterwards, at the
+`from_pretrained` line, and in that order no kernel is used: on an NVIDIA
+GPU the embeddings file is the same with `USE_HUB_KERNELS=NO` as without
+it. If that line changes, or transformers does, compare the two again.
 
 This is a much stronger condition than "the decisions did not change",
 and that is the point. It is free to check, it has no false negatives,
@@ -191,10 +206,10 @@ Measure before building on them:
   below and stays open under that.
 - `MIN_TORCH` **(2, 6)** and `LEGACY_CUDA_MAX` **cu126** in `_setup.py`
   follow upstream facts, the current transformers' torch floor (2.4 in
-  5.10, 2.5 in 5.17, 2.6 in 5.22) and PyTorch's Turing cut-off from CUDA
-  12.8, and move when those do. `SAFE_FLOOR` **pillow 13.0.0** is the
-  same kind of number: the first Pillow with none of the decoder
-  vulnerabilities the OSV database listed on 2026-11-12.
+  5.10, 2.5 in 5.17, 2.6 from 5.22 to 5.27) and PyTorch's Turing cut-off
+  from CUDA 12.8, and move when those do. `SAFE_FLOOR` **pillow 13.0.0**
+  is the same kind of number: the first Pillow with none of the decoder
+  vulnerabilities the OSV database listed on 2026-12-07.
 
 ## Calibrated on built corpora, checked on one real library
 

@@ -25,8 +25,8 @@
 #   Check both, per interpreter:   ./imgdedup.sh doctor
 #
 # Minimal (Collect only). Every picture in a scanned folder goes through
-# Pillow's decoders, and Pillow 13.0.0 closed 41 advisories that the OSV
-# database had open against 12.3.0 on 2026-11-12, a heap overflow in the
+# Pillow's decoders, and Pillow 13.0.0 closed the 43 advisories that the OSV
+# database lists against 12.3.0 (read 2026-12-07), a heap overflow in the
 # JPEG decoder among them. Nothing was backported and 13 needs Python 3.11,
 # so Python 3.9 and 3.10 (both end-of-life) get the newest Pillow they can
 # install, which has those open. The toolkit itself runs on 10.0.0 and newer.
@@ -42,7 +42,7 @@ opencv-python-headless>=4.8.1.78
 # Optional - HEIC/HEIF phone photos in Collect (AVIF works natively on
 # Pillow 11.2+). The setup helper does not install this one; add it by hand.
 # 1.3.0 is the first release with no published vulnerability open, and it
-# needs Python 3.10:
+# needs Python 3.10. 1.9.0 needs Python 3.11 and Pillow 13:
 # pillow-heif>=1.3.0
 
 # Semantic stage (Embed) - transformers from PyPI, torch installed SEPARATELY
@@ -86,7 +86,7 @@ opencv-python-headless>=4.8.1.78
 #   then install from the right index - a +cpu wheel can never use a GPU.
 #
 # 5.10.0 is the first release with no published vulnerability open. It
-# needs Python 3.10; on 3.9 the newest transformers is 4.57.6. The current
-# release (5.22) accepts torch 2.6 and newer.
+# needs Python 3.10; on 3.9 the newest transformers is 4.57.6. Releases
+# 5.22 to 5.27 accept torch 2.6 and newer.
 transformers>=5.10.0; python_version >= "3.10"
 transformers>=4.43.0; python_version < "3.10"

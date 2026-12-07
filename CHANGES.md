@@ -3,7 +3,92 @@
 Honest history, bugs included: each fix names what actually went wrong,
 because half of these guards only exist since something broke for real.
 
-## v4.4.4f — 2026-11-12 (current)
+## v4.4.4g — 2026-12-08 (current)
+
+**The dependencies read again, 26 days on. Detection and the launchers
+are untouched.** The three stage scripts and the eight launchers are the
+files v4.4.4f shipped. `_setup.py` words one note differently, and the
+README, `requirements.txt` and CONTRIBUTING carry this round's dates.
+
+| Upstream, read on 2026-12-07 | Since v4.4.4f | Here |
+|---|---|---|
+| PyYAML 6.0.4 (2026-11-20) | has a Python 3.15 wheel | Embed installs on 3.15 |
+| transformers 5.27.0 (2026-12-07) | seven releases, torch floor still 2.6, hub kernels on by default from 5.25 | `MIN_TORCH` stays, same vectors on the CPU and on a GPU |
+| OpenCV 5.1.0.95 (2026-11-17), numpy 2.5.5 (2026-11-15) | new | same bytes as OpenCV 5.0.0.93 with numpy 2.5.4 |
+| pillow-heif 1.9.0 (2026-11-24) | needs Python 3.11 and Pillow 13 | same records as five older releases |
+| Pillow 13.0.0 | still the newest, no advisory against it | `SAFE_FLOOR` stays |
+| PyTorch 2.15.0, its indexes, Python 3.15.2 | unchanged | fallbacks and launcher lists stay |
+| AMD's own index | PyTorch 2.15 for ROCm 10.2 on Windows | README re-dated, setup still installs 7.2.1 only |
+
+What changed:
+
+- **Embed installs on Python 3.15.** v4.4.4f said it could not, because
+  PyYAML, which transformers needs, had no 3.15 wheel. 6.0.4 has one. In
+  a new Python 3.15 environment on Windows setup installed Pillow 13.0.0,
+  numpy 2.5.5 and OpenCV 5.1.0.95, then transformers 5.27.0, then a CPU
+  torch 2.15.0, and the embedder wrote the same file there as on 3.14,
+  1,272 vectors. For Linux x86_64 and Apple silicon PyPI holds a 3.15
+  wheel of every compiled package that install brought in, except
+  MarkupSafe, which pip built from source here without a compiler. The
+  README no longer tells a 3.15 user to keep an older Python for Embed.
+- **Setup's note for a transformers that did not install named PyYAML
+  and Python 3.15.** It now names the general case, a package with no
+  ready-made build for this Python yet, since that returns with every new
+  Python. It is printed when pip ran and failed, and no longer when the
+  question was answered no.
+- **OSV lists 43 advisories against Pillow 12.3.0, not 41.** Two were
+  published on 2026-11-12 after the count was taken, both fixed in
+  13.0.0. The README gave the number without a date and called all of
+  them decoder bugs; it now says "more than forty" and "some of them in
+  those decoders".
+
+What was checked and changes nothing:
+
+- **OpenCV 5.1.0.95 and numpy 2.5.5.** Setup installs both unpinned, so
+  new installs already have them. v4.4.4f run on the truth set under
+  both library sets gives the same inventory, list, report and recycler,
+  with embeddings and without. The run without embeddings scores 8,294
+  pairs in the crop matcher, so last release's "same bytes" for OpenCV
+  4.8.0 against 5.0.0 was a test of the matcher too, and it holds with
+  embeddings as well.
+- **pillow-heif 1.9.0.** Since 1.8.0 its Pillow plugin has a `draft`
+  that decodes an embedded thumbnail in place of the picture. The three
+  scripts call `draft` on JPEG files only, so it is not reached. Sixteen
+  HEIC files give identical records under 1.1.0, 1.3.0, 1.5.0, 1.7.0,
+  1.8.1 and 1.9.0, width, height and thumbnail included. Ten are from an
+  iPhone and four were made here, all fourteen with an embedded
+  thumbnail; one is multi-frame.
+- **transformers 5.27.0**, with huggingface-hub 2.6.0 (transformers
+  needs 2.4 or newer from 5.25). On the CPU with torch 2.15.0, and on an
+  NVIDIA GPU with torch 2.11.0, the embedder writes the same file as
+  transformers 5.14.1 does on that device, 1,272 vectors. It read the
+  model from the cache already on this machine, with no download.
+- **Hub kernels, on by default since transformers 5.25.0.** From that
+  release `from_pretrained` asks the `kernels` library, a new dependency,
+  to replace some layers with code fetched from the Hub, and CLIP's
+  activation is on its list for CUDA, ROCm and XPU. The embedder loads
+  the model on the CPU and moves it afterwards, and nothing was replaced
+  or fetched: on the GPU the activation still ran transformers' own
+  code, a cache holding only the model gained no kernel, and the
+  embeddings file was the same with `USE_HUB_KERNELS=NO`, with the
+  default offline and with the default online. Run with transformers
+  5.27.0 and torch 2.11.0 on one NVIDIA card. Not run: torch 2.15 on a
+  GPU, ROCm, XPU, and a model loaded straight onto a GPU, where the
+  source suggests a kernel would be chosen.
+
+Checks: the self-test's 87 on Python 3.9 with the oldest libraries, and
+on 3.14 and 3.15.0rc1 with Pillow 13.0.0, numpy 2.5.5 and OpenCV
+5.1.0.95, deprecation warnings as errors. Setup as shipped was run on
+Python 3.15 three ways: through to torch, answered no at transformers,
+and with pip failing there. The embedder was compared on the CPU and on
+an NVIDIA GPU. On 3.15 it ran with the warning filter limited to the
+toolkit's own code: a compiled dependency of transformers 5.27 raises a
+DeprecationWarning at import there (CONTRIBUTING has the flag). No stage
+script and no launcher changed, so the mutation suite and the launcher
+checks had nothing new to judge and were not rerun. Not run on Linux or
+macOS.
+
+## v4.4.4f — 2026-11-12
 
 **Brought up to date with upstream. Detection is unchanged.** Python
 3.15, Pillow 13, PyTorch 2.15 and a new torch floor in transformers had
