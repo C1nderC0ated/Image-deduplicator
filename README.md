@@ -256,6 +256,12 @@ the scan and says so. Running it again on the same folder uses the new
 scan and opens its report, not the first one. On Linux/macOS the same
 thing is `./imgdedup.sh collect <folder>` then `embed` then `analyze`.
 
+`Ctrl+C` stops the stage that is running, and the window then waits at
+"Press any key". In `Find-Duplicates.bat`, `Ctrl+C` during the optional
+stage 2 goes on to stage 3 with pixels only: press it again there to
+stop. cmd's own "Terminate batch job (Y/N)?" comes after that key, if at
+all, when either answer ends the run.
+
 Then open the report, click the pictures you want gone, press **Download
 duplicates-list.txt**, save it over the old one, and run the recycler.
 Arrow keys move and <kbd>X</kbd> toggles. Any file can be marked, the
@@ -603,9 +609,12 @@ This is what makes keeper-swapping safe: whichever copy you leave unmarked
 becomes the witness, and no edit, deliberate or accidental, can make a
 picture lose its last verified copy. The script names the image folder,
 shows the count and total size, asks `y/N`, and moves files to the OS
-trash. Rule 7 above is the one case where Windows may ask to delete a
-file for good. The exit code is the number of
-failures, capped at 255 so that 256 failures cannot read as success.
+trash. A question is answered by what you type after it is shown: keys
+typed earlier, while the files were being checked, are dropped. A piped
+answer is left alone, and so are keys typed in a terminal that gives
+Python a pipe in place of a console. Rule 7 above is the one case where
+Windows may ask to delete a file for good. The exit code is the number
+of failures, capped at 255 so that 256 failures cannot read as success.
 
 The list may be saved as UTF-8, with or without a BOM, or as UTF-16,
 which is what PowerShell 5.1 writes. A list saved in an ANSI code page
@@ -743,6 +752,16 @@ metadata and small thumbnails, never your original image files.
 Newest lessons first. Most were discovered the hard way, on this very
 machine.
 
+- **Close the toolkit's windows before you unpack a new version over the
+  folder.** cmd reads a running `.bat` from disk as it goes. A launcher
+  from v4.4.4g or older that is replaced while its window is still open,
+  scanning or waiting at "Press any key", is read on from the wrong
+  place. It has started the scan a second time, once with no folder,
+  which makes it scan the toolkit's own, and it has run a piece of a line
+  as a command. It deletes nothing. From v4.4.4h a launcher that is
+  replaced while a stage runs, at the setup question or at "Press any
+  key" carries on as if it had not been. The seconds in which it is
+  choosing a Python are not covered, so close the windows all the same.
 - **After reinstalling torch, Embed dies with "entry point not found" /
   "DLL load failed while importing _C" pointing at `torchvision\_C.pyd`.**
   torchvision's compiled extension is linked against one exact torch
@@ -945,7 +964,7 @@ the toolkit through an AI agent, with its own README.
 
 ## Version
 
-**v4.4.4g** (2026-12-08). Full history, including every bug and what it
+**v4.4.4h** (2026-12-08). Full history, including every bug and what it
 taught the tool, lives in [CHANGES.md](CHANGES.md).
 
 Changing it? [CONTRIBUTING.md](CONTRIBUTING.md) has the standard a change

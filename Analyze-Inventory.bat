@@ -37,51 +37,54 @@ if not defined TARGET goto :target_ready
 if "%TARGET:~-1%"=="\" set "TARGET=%TARGET%."
 :target_ready
 
+rem  Every way out of this file is the same two lines: "exit" for a run
+rem  started from Explorer, "exit /b" for one typed at a prompt. A drop
+rem  split at "&" leaves the rest of the name on cmd's line, and cmd runs
+rem  it as a command once this file returns: a "no Python" run on a folder
+rem  named "Tom&Jerry" went on to run "Jerry". The two lines sit inside
+rem  the block that waits for the key, so nothing is read from this file
+rem  after a wait: see Find-Duplicates.bat.
 if not exist "%SCRIPT%" (
     echo [FAIL] analyze-inventory.py was not found next to this .bat.
     echo        Keep the whole folder together.
     echo.
     pause
-    set "EXIT_CODE=1"
-    goto :quit
+    if defined IMGDEDUP_DROP exit 1
+    exit /b 1
 )
 if not exist "%~dp0_pick-python.bat" (
     echo [FAIL] _pick-python.bat is missing from this folder.
     echo.
     pause
-    set "EXIT_CODE=1"
-    goto :quit
+    if defined IMGDEDUP_DROP exit 1
+    exit /b 1
 )
 
 call "%%TOOLDIR%%_pick-python.bat" "%PROBE%"
-if not defined PYTHON_CMD goto :no_python
-goto :run
 
-:no_python
-call "%%TOOLDIR%%_offer-setup.bat" "%PROBE%"
-if defined PYTHON_CMD goto :run
-pause
-set "EXIT_CODE=1"
-goto :quit
-
-:run
-echo Using %PYTHON_CMD%
-echo.
-if defined TARGET (
-    %PYTHON_CMD% "%SCRIPT%" "%TARGET%"
-) else (
-    %PYTHON_CMD% "%SCRIPT%"
+rem  One block from here to the end, with every value read late as !NAME!:
+rem  see Find-Duplicates.bat. When no interpreter can run this stage the
+rem  shared handler offers setup. It is called before delayed expansion
+rem  goes on.
+(
+    if not defined PYTHON_CMD call "%%TOOLDIR%%_offer-setup.bat" "%PROBE%"
+    if not defined PYTHON_CMD (
+        pause
+        if defined IMGDEDUP_DROP exit 1
+        exit /b 1
+    ) else (
+        setlocal EnableDelayedExpansion
+        echo Using !PYTHON_CMD!
+        echo.
+        if defined TARGET (
+            !PYTHON_CMD! "!SCRIPT!" "!TARGET!"
+        ) else (
+            !PYTHON_CMD! "!SCRIPT!"
+        )
+        set "EXIT_CODE=!ERRORLEVEL!"
+        echo.
+        pause
+        if defined IMGDEDUP_DROP exit !EXIT_CODE!
+        exit /b !EXIT_CODE!
+    )
 )
-set "EXIT_CODE=%ERRORLEVEL%"
-
-echo.
-pause
-
-:quit
-rem  Every way out comes through here. A run started from Explorer ends
-rem  with "exit", not "exit /b": a drop split at "&" leaves the rest of
-rem  the name on cmd's line, and cmd runs it as a command once this file
-rem  returns. The failure exits above used to return, so a "no Python" run
-rem  on a folder named "Tom&Jerry" went on to run "Jerry".
-if defined IMGDEDUP_DROP exit %EXIT_CODE%
-exit /b %EXIT_CODE%

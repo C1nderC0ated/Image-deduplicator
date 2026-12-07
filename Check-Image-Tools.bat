@@ -30,20 +30,23 @@ if not exist "%~dp0_pick-python.bat" (
 )
 
 call "%%TOOLDIR%%_pick-python.bat" "%PROBE%"
-if not defined PYTHON_CMD goto :no_python
-goto :run
 
-:no_python
-call "%%TOOLDIR%%_why-no-python.bat" "%PROBE%"
-pause
-exit /b 1
-
-:run
-echo Using %PYTHON_CMD%
-echo.
-%PYTHON_CMD% "%SCRIPT%"
-set "EXIT_CODE=%ERRORLEVEL%"
-
-echo.
-pause
-exit /b %EXIT_CODE%
+rem  One block from here to the end, with every value read late as !NAME!:
+rem  a launcher replaced while it waits is not read again. See
+rem  Find-Duplicates.bat.
+(
+    if not defined PYTHON_CMD (
+        call "%%TOOLDIR%%_why-no-python.bat" "%PROBE%"
+        pause
+        exit /b 1
+    ) else (
+        setlocal EnableDelayedExpansion
+        echo Using !PYTHON_CMD!
+        echo.
+        !PYTHON_CMD! "!SCRIPT!"
+        set "EXIT_CODE=!ERRORLEVEL!"
+        echo.
+        pause
+        exit /b !EXIT_CODE!
+    )
+)

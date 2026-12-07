@@ -49,20 +49,27 @@ rem closing quote when passed on; "D:\." names the same folder and is safe.
 if not defined TARGET set "TARGET=%~dp0."
 if "%TARGET:~-1%"=="\" set "TARGET=%TARGET%."
 
+rem  Every way out of this file is the same two lines: "exit" for a run
+rem  started from Explorer, "exit /b" for one typed at a prompt. A drop
+rem  split at "&" leaves the rest of the name on cmd's line, and cmd runs
+rem  it as a command once this file returns: a "no Python" run on a folder
+rem  named "Tom&Jerry" went on to run "Jerry". The two lines sit inside
+rem  the block that waits for the key, so nothing is read from this file
+rem  after a wait: see Find-Duplicates.bat.
 if not exist "%SCRIPT%" (
     echo [FAIL] embed-images.py was not found next to this .bat.
     echo        Keep the whole folder together.
     echo.
     pause
-    set "EXIT_CODE=1"
-    goto :quit
+    if defined IMGDEDUP_DROP exit 1
+    exit /b 1
 )
 if not exist "%~dp0_pick-python.bat" (
     echo [FAIL] _pick-python.bat is missing from this folder.
     echo.
     pause
-    set "EXIT_CODE=1"
-    goto :quit
+    if defined IMGDEDUP_DROP exit 1
+    exit /b 1
 )
 
 rem -- pass 1: a Python whose torch can use the GPU right now ------------
@@ -76,34 +83,32 @@ goto :run
 
 :try_cpu
 call "%%TOOLDIR%%_pick-python.bat" "%PROBE%"
-if not defined PYTHON_CMD goto :no_python
+if not defined PYTHON_CMD goto :run
 echo NOTE: no Python with a GPU-capable torch was found - embedding will
 echo       run on the CPU. The embedder prints the exact reason and, if a
 echo       GPU is present, the setup command that installs the right build.
 echo.
 echo Using %PYTHON_CMD%
 echo.
-goto :run
-
-:no_python
-call "%%TOOLDIR%%_offer-setup.bat" "%PROBE%"
-if defined PYTHON_CMD goto :run
-pause
-set "EXIT_CODE=1"
-goto :quit
 
 :run
-%PYTHON_CMD% "%SCRIPT%" "%TARGET%"
-set "EXIT_CODE=%ERRORLEVEL%"
-
-echo.
-pause
-
-:quit
-rem  Every way out comes through here. A run started from Explorer ends
-rem  with "exit", not "exit /b": a drop split at "&" leaves the rest of
-rem  the name on cmd's line, and cmd runs it as a command once this file
-rem  returns. The failure exits above used to return, so a "no Python" run
-rem  on a folder named "Tom&Jerry" went on to run "Jerry".
-if defined IMGDEDUP_DROP exit %EXIT_CODE%
-exit /b %EXIT_CODE%
+rem  One block from here to the end, with every value read late as !NAME!:
+rem  see Find-Duplicates.bat. With no Python that can embed, the shared
+rem  handler offers setup first. It is called before delayed expansion
+rem  goes on.
+(
+    if not defined PYTHON_CMD call "%%TOOLDIR%%_offer-setup.bat" "%PROBE%"
+    if not defined PYTHON_CMD (
+        pause
+        if defined IMGDEDUP_DROP exit 1
+        exit /b 1
+    ) else (
+        setlocal EnableDelayedExpansion
+        !PYTHON_CMD! "!SCRIPT!" "!TARGET!"
+        set "EXIT_CODE=!ERRORLEVEL!"
+        echo.
+        pause
+        if defined IMGDEDUP_DROP exit !EXIT_CODE!
+        exit /b !EXIT_CODE!
+    )
+)

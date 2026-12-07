@@ -25,8 +25,11 @@ rem  A relative path means the folder it was typed in: made absolute here,
 rem  before the cd below moves away from it.
 set "TARGET="
 if not "%~1"=="" set "TARGET=%~f1"
-rem  Delayed expansion stays OFF from here on: with it on, "D:\Wow! Photos"
+rem  Delayed expansion is OFF from here to the block at the end. With it
+rem  on, a path pasted in with percent signs lost its "!": "D:\Wow! Photos"
 rem  arrived as "D:\Wow Photos" and "!NAME!" became a variable's value.
+rem  The block switches it on and reads every path late, which keeps the
+rem  "!".
 cd /d "%~dp0"
 
 rem ----------------------------------------------------------------------
@@ -66,111 +69,147 @@ for %%F in (collect-image-inventory.py analyze-inventory.py _pick-python.bat) do
         echo        Keep the whole folder together.
         echo.
         pause
-        set "EXIT_CODE=1"
-        goto :quit
+        if defined IMGDEDUP_DROP exit 1
+        exit /b 1
     )
 )
 
 call "%%TOOLDIR%%_pick-python.bat" "%PROBE%"
-if not defined PYTHON_CMD (
-    rem  Nothing here can even open an image. The shared handler detects the
-    rem  GPU, shows the exact pip command and waits for a yes.
-    call "%%TOOLDIR%%_offer-setup.bat" "%PROBE%"
+
+rem  From here to the end this file is ONE block. cmd does not load a batch
+rem  file: it keeps a byte offset and reads the next line from disk each
+rem  time it needs one. A launcher replaced while it waited (an update
+rem  unpacked over the folder is enough) was read on from the old offset
+rem  in the new text: the scan started a second time, once with no folder
+rem  at all, and a piece of a line ran as a command. cmd reads a block
+rem  whole before it runs any of it, so from here on nothing is read from
+rem  this file again, whatever it waits on: Python, the setup question or
+rem  "Press any key". The helper that picks a Python is a file of its own
+rem  and is still read line by line while it probes.
+rem
+rem  A value written with percent signs is pasted into a block when the
+rem  block is read, before Python has run. So the exit code and the Python
+rem  chosen for each stage are read late, as !NAME!, with delayed expansion
+rem  on. Read late, a value is never parsed again: a folder name passes
+rem  with every "!", percent sign, caret, "&" and ")" it holds.
+rem
+rem  Delayed expansion is off at every call of a helper that picks a
+rem  Python. Those helpers set PYTHON_CMD in this file's own scope and run
+rem  their probes with whatever is switched on here, and with delayed
+rem  expansion on they would lose every "!" in a path.
+rem
+rem  Every way out is the LAST command of its branch, which is why the
+rem  stages nest instead of following one another. An "exit /b 5" with any
+rem  command after it in the same block ended "cmd /c" with exit code 0,
+rem  whether or not that command ran. A run started from Explorer ends
+rem  with "exit" for the reason the header gives: nothing after a split
+rem  can run.
+rem
+rem  Every failure test is "not 0": a native crash ends with a NEGATIVE
+rem  exit code (0xC0000005 is -1073741819), which "if errorlevel 1" reads
+rem  as success. A crashed scan once went on to embed and analyze half an
+rem  inventory, exit 0. Collect's 3 is its "no images in this folder":
+rem  nothing to compare.
+rem
+rem  The pick for stage 2 clears PYTHON_CMD when no Python has PyTorch. So
+rem  its result is kept as TORCH_CMD, and the interpreter that passed the
+rem  Pillow probe is picked again straight after: stage 3 needs it whether
+rem  or not stage 2 runs. Both picks come before the embedder starts, as
+rem  they always have. The copy is made in a setlocal with delayed
+rem  expansion on, to read the value late, and the second pick in one with
+rem  it off, for the helper. Nothing set in them is needed after the exit.
+rem
+rem  Stage 3 is given the FOLDER, not a file name: a second scan of a
+rem  folder is written to image-inventory-2.jsonl, and naming
+rem  image-inventory.jsonl here made every re-run embed and analyze the
+rem  first scan - stale results, over the user's edited list, and in a
+rem  copied folder a recycler aimed at the original. Given a folder, both
+rem  stages take the newest inventory. The report's name moves with it,
+rem  so analyze opens the one it wrote.
+rem
+rem  Ctrl+C: cmd asks "Terminate batch job (Y/N)?" when it next reads a
+rem  line of this file. That used to be straight after the stage. Now the
+rem  stage's own "Aborted" line stays on screen and the block goes on: a
+rem  stage stopped that way counts as failed, except the optional stage 2,
+rem  after which stage 3 still starts and a second Ctrl+C stops it. cmd
+rem  asks its question only at the very end, after "Press any key", and
+rem  not at all in a run started from Explorer.
+(
+    if not defined PYTHON_CMD call "%%TOOLDIR%%_offer-setup.bat" "%PROBE%"
+    if not defined PYTHON_CMD (
+        pause
+        if defined IMGDEDUP_DROP exit 1
+        exit /b 1
+    ) else (
+        setlocal EnableDelayedExpansion
+        echo Using !PYTHON_CMD!
+        echo.
+
+        echo ======================================================================
+        echo   1 of 3   Scanning the folder
+        echo ======================================================================
+        !PYTHON_CMD! "!TOOLDIR!collect-image-inventory.py" "!TARGET!"
+        set "EXIT_CODE=!ERRORLEVEL!"
+        if !EXIT_CODE! equ 3 (
+            echo.
+            echo No images in this folder - nothing to compare.
+            echo.
+            pause
+            if defined IMGDEDUP_DROP exit 0
+            exit /b 0
+        ) else if !EXIT_CODE! neq 0 (
+            echo.
+            echo Stage failed. The later stages were not run.
+            echo.
+            pause
+            if defined IMGDEDUP_DROP exit !EXIT_CODE!
+            exit /b !EXIT_CODE!
+        ) else (
+            endlocal
+
+            echo.
+            echo ======================================================================
+            echo   2 of 3   Reading the pictures with CLIP  ^(optional^)
+            echo ======================================================================
+            call "%%TOOLDIR%%_pick-python.bat" "%TPROBE%"
+            setlocal EnableDelayedExpansion
+            set "TORCH_CMD="
+            if defined PYTHON_CMD set "TORCH_CMD=!PYTHON_CMD!"
+            setlocal DisableDelayedExpansion
+            call "%%TOOLDIR%%_pick-python.bat" "%PROBE%"
+            setlocal EnableDelayedExpansion
+            if defined TORCH_CMD (
+                !TORCH_CMD! "!TOOLDIR!embed-images.py" "!TARGET!"
+                if !ERRORLEVEL! neq 0 (
+                    echo.
+                    echo [skip] Embedding did not finish. Continuing with pixels only.
+                )
+            ) else (
+                echo PyTorch not installed for this Python - stage skipped.
+                echo Pixel comparison still runs. Without CLIP, recoloured and heavily
+                echo cropped copies are not detected. Run Check-Image-Tools.bat to add it.
+            )
+
+            echo.
+            echo ======================================================================
+            echo   3 of 3   Comparing and writing the report
+            echo ======================================================================
+            set "IMGDEDUP_OPEN_REPORT=1"
+            !PYTHON_CMD! "!TOOLDIR!analyze-inventory.py" "!TARGET!"
+            set "EXIT_CODE=!ERRORLEVEL!"
+            if !EXIT_CODE! neq 0 (
+                echo.
+                echo Stage failed. The later stages were not run.
+                echo.
+                pause
+                if defined IMGDEDUP_DROP exit !EXIT_CODE!
+                exit /b !EXIT_CODE!
+            ) else (
+                echo.
+                pause
+                if defined IMGDEDUP_DROP exit 0
+                exit /b 0
+            )
+        )
+    )
 )
-if not defined PYTHON_CMD (
-    pause
-    set "EXIT_CODE=1"
-    goto :quit
-)
-echo Using %PYTHON_CMD%
-echo.
-
-echo ======================================================================
-echo   1 of 3   Scanning the folder
-echo ======================================================================
-rem  A native crash ends with a NEGATIVE exit code (0xC0000005 is
-rem  -1073741819), and "if errorlevel 1" only means ">= 1": a crashed
-rem  scan went on to embed and analyze half an inventory, exit 0.
-rem  So every failure test here has a second line for below zero.
-%PYTHON_CMD% "%~dp0collect-image-inventory.py" "%TARGET%"
-rem  3 is collect's "no images in this folder": nothing to compare
-if errorlevel 3 if not errorlevel 4 goto :no_images
-if errorlevel 1 goto :failed
-if not errorlevel 0 goto :failed
-
-echo.
-echo ======================================================================
-echo   2 of 3   Reading the pictures with CLIP  (optional)
-echo ======================================================================
-set "TORCH_CMD="
-call "%%TOOLDIR%%_pick-python.bat" "%TPROBE%"
-rem  No outer quotes: PYTHON_CMD may itself be a quoted path, and
-rem  set "X=%PYTHON_CMD%" put that path OUTSIDE the quoting - an "&" in it
-rem  ended the command and the variable came out empty.
-if defined PYTHON_CMD set TORCH_CMD=%PYTHON_CMD%
-rem  _pick-python may have cleared PYTHON_CMD while probing for torch, so
-rem  restore the interpreter that actually passed the Pillow probe before
-rem  going on - stage 3 needs it whether or not stage 2 could run.
-call "%%TOOLDIR%%_pick-python.bat" "%PROBE%"
-
-if not defined TORCH_CMD goto :no_torch
-%TORCH_CMD% "%~dp0embed-images.py" "%TARGET%"
-if errorlevel 1 goto :embed_failed
-if not errorlevel 0 goto :embed_failed
-goto :stage3
-
-:embed_failed
-echo.
-echo [skip] Embedding did not finish. Continuing with pixels only.
-goto :stage3
-
-:no_torch
-echo PyTorch not installed for this Python - stage skipped.
-echo Pixel comparison still runs. Without CLIP, recoloured and heavily
-echo cropped copies are not detected. Run Check-Image-Tools.bat to add it.
-
-:stage3
-
-echo.
-echo ======================================================================
-echo   3 of 3   Comparing and writing the report
-echo ======================================================================
-rem  The FOLDER, not a file name: a second scan of a folder is written to
-rem  image-inventory-2.jsonl, and naming image-inventory.jsonl here made
-rem  every re-run embed and analyze the first scan - stale results, over
-rem  the user's edited list, and in a copied folder a recycler aimed at
-rem  the original. Given a folder, both stages take the newest inventory.
-rem  The report's name moves with it, so analyze opens the one it wrote.
-set "IMGDEDUP_OPEN_REPORT=1"
-%PYTHON_CMD% "%~dp0analyze-inventory.py" "%TARGET%"
-if errorlevel 1 goto :failed
-if not errorlevel 0 goto :failed
-set "IMGDEDUP_OPEN_REPORT="
-
-echo.
-pause
-set "EXIT_CODE=0"
-goto :quit
-
-:no_images
-echo.
-echo No images in this folder - nothing to compare.
-echo.
-pause
-set "EXIT_CODE=0"
-goto :quit
-
-:failed
-set "EXIT_CODE=%ERRORLEVEL%"
-echo.
-echo Stage failed. The later stages were not run.
-echo.
-pause
-
-:quit
-rem  Every way out comes through here, for the reason the header gives: a
-rem  run started from Explorer ends with "exit", so nothing after a split
-rem  can run. The two failure exits above the stages used to return with
-rem  "exit /b", and after a split drop cmd then ran the rest of the name.
-if defined IMGDEDUP_DROP exit %EXIT_CODE%
-exit /b %EXIT_CODE%

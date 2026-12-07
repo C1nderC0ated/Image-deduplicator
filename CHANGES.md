@@ -3,7 +3,204 @@
 Honest history, bugs included: each fix names what actually went wrong,
 because half of these guards only exist since something broke for real.
 
-## v4.4.4g — 2026-12-08 (current)
+## v4.4.4h — 2026-12-08 (current)
+
+**A launcher that is replaced while it waits no longer goes wrong, the
+recycler's questions no longer take keys typed before they are shown,
+and hub kernels are pinned off. Detection is unchanged.** v4.4.4g's
+launchers passed every tool of the windows-shell-dev checker. Its
+pitfall list had grown since they were last read against it. One new
+rule, which no tool can flag, applied to every launcher, and another to
+the recycler.
+
+What was wrong:
+
+- **cmd does not load a batch file. It reads the next line from disk, at
+  a byte offset, each time it needs one.** Every launcher waited and then
+  read on: on Python, on the setup question, at "Press any key". With the
+  toolkit's batch files replaced during such a wait, as an update
+  unpacked over the folder replaces them, cmd read on from the old offset
+  in the new text. v4.4.4g's launchers were held at each of their waits
+  with stand-in stage scripts while every `.bat` was replaced by a copy a
+  few bytes longer, a few bytes shorter or one line longer. 320 of 451
+  such runs went wrong. A piece of a line ran as a command in 283
+  (`'ON_CMD' is not recognized`). A stage started a second or a third
+  time in 119, in 14 of them with no folder, which makes collect scan the
+  toolkit's own. A stage did not run at all in 35. A window left at
+  "Press any key" asked for the key again in 74. Nothing was deleted by
+  any of it: no launcher holds a command that deletes, the three stages
+  delete nothing, and the recycler, whose `.py` did start twice in 11
+  runs, asks before it deletes each time it starts.
+- **The recycler's two questions were answered by keys typed before they
+  were shown.** A console keeps what is typed while a program is busy,
+  and the next question takes it. v4.4.4g's recycler was run in a console
+  window with keys written into the window's input queue before Python
+  had started. `q` and Enter answered the Tier B question. Enter, `n`,
+  Enter answered both questions, the second before the count of verified
+  files was on screen, and the recycler ended without having waited. A
+  `y` typed the same way was not tried on it: it would have been the yes.
+
+What changed:
+
+- **Each launcher is one block from its first long wait to its last
+  line.** cmd reads a block whole before it runs any of it. The five
+  launchers, `_offer-setup.bat` and the generated `Recycle-Duplicates.bat`
+  changed. Held and replaced the same way, all 451 runs of the new ones
+  gave the output, the exit code and the stage arguments of the same run
+  left alone.
+- **In that block the exit code and the chosen Python are read late, as
+  `!NAME!`.** A `%NAME%` is pasted into a block when the block is read,
+  before Python has run. Read late, a value is not parsed again, so a
+  folder name passes with every `!`, `%`, `^`, `&` and `)` it holds.
+  Delayed expansion is off at each call of a helper that picks a Python,
+  which would otherwise lose a `!` in a path.
+- **Ctrl+C no longer brings up cmd's "Terminate batch job (Y/N)?"
+  straight after the stage.** cmd asks that when it next reads a line of
+  the batch file, and a block is not read again. Measured with the real
+  scripts in a console window. Before: the stage printed its "Aborted"
+  line, cmd asked, N went on to "Press any key" and Y closed the window
+  at once with exit code 255. Now the stage prints its "Aborted" line
+  and the window goes straight to "Press any key". A run started the way
+  Explorer starts it then closes with the stage's exit code, 130. A run
+  that ends with `exit /b` is asked cmd's question after that key, when
+  either answer ends it, N with 130 and Y with 255: Collect started from
+  a batch file, and the recycler's window. The doctor's launcher ends
+  the same way. In `Find-Duplicates.bat`, Ctrl+C during the optional
+  stage 2 goes on to stage 3, as an N did before, and no longer offers
+  to stop there. A second Ctrl+C, during stage 3, stopped the run with
+  "Stage failed".
+- **The setup question is read late too**, so a typed quote no longer
+  has to come out before the answer can be compared. A quoted `"y"`
+  still counts as yes.
+- **Each of the recycler's questions empties the keyboard queue before
+  it asks.** In the same console window the new recycler waited at both
+  questions in four runs out of four, with `q`, with Enter and `n`, with
+  Enter and `y`, and with `b` and `y` typed ahead, and no file was
+  moved. Answers typed after a question were taken as before: `y` sent
+  the one marked test file to the Recycle Bin, `b` added the Tier B
+  file, `q` quit. A piped answer is left alone, `n` and `y` both
+  arrived. On Linux and macOS the queue is emptied with
+  `termios.tcflush`, which was not run: see Checks.
+- **Hub kernels are pinned off in the embedder.** It sets
+  `USE_HUB_KERNELS=NO` before it imports transformers, unless the
+  variable is already set. v4.4.4g measured that the default, on since
+  transformers 5.25, did not reach this script. The pin keeps that true
+  if the script's way of loading the model or the default changes. The
+  embeddings file is the one v4.4.4g writes, 1,272 vectors, on the CPU
+  with torch 2.15.0 and on an NVIDIA GPU with torch 2.11.0.
+  `USE_HUB_KERNELS=YES` in the environment still turns them on.
+- **torch 2.15.0 on a GPU, which v4.4.4g had not run.** With the CUDA
+  13.4 build on the same NVIDIA card the embedder writes the same file
+  as with torch 2.11.0: with the pin, with `USE_HUB_KERNELS=YES`, and as
+  v4.4.4g shipped it, all three with the Hub offline, and with the pin
+  and the Hub online, started through `Embed-Images.bat`.
+
+Two facts about blocks that the fix depends on:
+
+- **`setlocal EnableDelayedExpansion` sets the exit code to 0.** A form
+  that switched it on after Python had run lost Python's code in 84 runs
+  of 84, in a probe made before any launcher was changed. It is switched
+  on before Python starts.
+- **An `exit /b 1` with any command after it in the same block ends
+  `cmd /c` with exit code 0**, whether or not that command runs. A
+  calling batch file and the prompt still see 1. The first version of
+  the fix had one, and "No Python found" came back as success. Running
+  the old and the new launchers through the same cases and comparing
+  output and exit codes caught it. Every way out is now the last command
+  of its branch, which is why the three stages of `Find-Duplicates.bat`
+  nest.
+
+What was checked and changes nothing:
+
+- **A typed argument with a quote inside it**, such as
+  `"C:\My Photos"\sub`, which is what cmd leaves when a folder name is
+  completed with Tab and a subfolder is typed after it. The launcher
+  ends at its argument line with cmd's own syntax error and exit code
+  255, and nothing runs. The usual rewrite of that line was measured and
+  is worse: `C:\"R&D"\x` ran the text after the `&` as a command and
+  left the parent folder as the target. Unchanged. Explorer cannot
+  produce these shapes.
+- **Keys typed ahead of setup.** The checker's list has it measured that
+  a question asked with `set /p` takes keys typed before it is shown,
+  and the one such question here is "Run setup now?". Setup's own
+  questions are asked with the call the recycler's were, so they take
+  typed-ahead keys as well. Both are unchanged: an answer there installs
+  packages or makes a virtual environment, and deletes nothing.
+- **The other new rules.** No launcher restarts itself, none uses
+  `start`, and the one comment that begins with a percent sign sits
+  after an unconditional `goto`, on a line that is not run.
+
+Not covered by the block: the seconds in which a launcher is choosing a
+Python, where `_pick-python.bat` is still read line by line. That is at
+the start of every launcher, after setup, and in `Find-Duplicates.bat`
+again between stage 1 and stage 2. Not covered either: batch files that
+are deleted during a wait instead of replaced. With every `.bat`
+deleted, 67 of 82 runs ended differently from the run left alone: cmd
+printed "The batch file cannot be found." at the next `exit /b` or the
+next call of a helper, mostly with exit code 1. The 15 that ended as
+they should were stage launchers started the way Explorer starts them,
+waiting on their last stage or at "Press any key".
+
+Not covered by the recycler's drain: a terminal that hands Python a pipe
+in place of a console. Keys typed ahead there are piped input to the
+recycler and still arrive. No such terminal was run.
+
+**Updating from an older version: close the toolkit's windows first.**
+The launchers that go wrong are the old ones, when this version is
+unpacked over them.
+
+Checks: the old and the new launchers, and the recycler launcher each
+analysis writes, were run through the same 588 cases with stand-in stage
+scripts. Three toolkit folders, one named `tk (x86) & b!ng ^c %d%`. Four
+target folders, one named `(1) & !x! %y% ^z`, and none. Started the way
+Explorer starts them and from a batch file. Exit codes from 0 to a
+crash's negative one. No Python, a broken override, a broken override
+beside a working `.venv`, missing files, and eighteen answers to the
+setup question. Output, exit code and stage arguments were the same in
+all 588. The new Collect launcher was also started through the shell
+itself, as a quoted drop, as an unquoted drop with `&` and as a
+double-click: the stage got its arguments, and on a key the window
+closed with the stage's exit code. All eight launchers
+and a generated `Recycle-Duplicates.bat` pass the checker's strict
+analyzer, menu scan and byte report (CRLF, no BOM, ASCII), on its copy
+of 2026-12-04 with 123 pitfalls. On the truth set the old and the new
+`analyze-inventory.py` write the same inventory, list, report and
+`Recycle-Duplicates.sh`, with embeddings and without; the recycler's
+`.bat` and `.py` differ as described. The self-test has two new checks,
+89 in all, and passes on Python 3.9, 3.14 and 3.15.0rc1. The mutation
+suite caught 28 of 28, seven of them new: each question asked without
+the drain, the drain run before the hash check, the drain run with no
+keyboard, a keyboard that is never seen, the queue looked at and not
+read, and the wrong queue flushed.
+
+The change was then read by four AI reviewers, each given the diff and
+one question and allowed to run nothing, and five of their nine findings
+were each read again by another, told to refute it. One finding was a
+difference the 570 cases then run had no case for: the first version
+made the second Python pick of `Find-Duplicates.bat` after the embedder,
+which moved one "[WARN]" line below the embedder's output when
+`IMGDEDUP_PYTHON` cannot run. Eighteen cases with such an override
+beside a working `.venv` were added, six of them differed, and both
+picks went back to where they were. Two findings were about the new
+self-test checks: neither ran the recycler's own test for a keyboard,
+and neither tied the second drain to the count of verified files. Both
+do now, and the last two mutations above are theirs. The other
+findings were comments and sentences that the change had left untrue,
+corrected here.
+
+The real stage scripts were then run through the new launchers, with
+Python 3.14, torch 2.15.0 and transformers 5.27.0, on two small folders,
+one named `pics (2026) & more!`: Collect, Embed on the GPU, Analyze, the
+generated recycler answered no (it moved nothing), Collect with no
+folder (it scanned the toolkit's own folder and found no pictures), the
+doctor, and all three stages through `Find-Duplicates.bat`. Not run:
+Linux and macOS, and a drag with the mouse. Two changes are reached on
+Linux and macOS, the embedder's pin and the recycler's drain. The
+self-test runs the drain's branch for those systems against a stand-in
+for `termios`, on every platform, and that is all the testing it has
+had.
+
+## v4.4.4g — 2026-12-08
 
 **The dependencies read again, 26 days on. Detection and the launchers
 are untouched.** The three stage scripts and the eight launchers are the

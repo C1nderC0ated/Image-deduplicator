@@ -165,6 +165,18 @@ def _defuse_stale_torchvision():
 
 _TV_BROKEN = _defuse_stale_torchvision()
 
+# Hub kernels, pinned off. Since 5.25 transformers may swap parts of a model
+# for compiled kernels that it downloads from the Hugging Face hub when the
+# model loads, and that is on unless this variable says no. Measured on
+# 5.27.0, CPU and an NVIDIA GPU: with this script's way of loading (on the
+# CPU, moved to the device afterwards) no kernel was fetched and the
+# embeddings file came out line for line the same with the switch on and
+# off. The pin keeps it so if the loading order here or the default there
+# changes: vectors that depend on what a machine could download are not
+# comparable between machines. setdefault leaves a value that is already
+# set alone, so USE_HUB_KERNELS=YES in the environment still turns them on.
+os.environ.setdefault('USE_HUB_KERNELS', 'NO')
+
 try:
     from transformers import CLIPModel
     try:

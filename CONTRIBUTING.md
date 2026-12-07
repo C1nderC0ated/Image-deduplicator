@@ -51,7 +51,10 @@ transformers 5.25 and later apply hub kernels when a model loads.
 `embed-images.py` loads CLIP on the CPU and moves it afterwards, at the
 `from_pretrained` line, and in that order no kernel is used: on an NVIDIA
 GPU the embeddings file is the same with `USE_HUB_KERNELS=NO` as without
-it. If that line changes, or transformers does, compare the two again.
+it. Since v4.4.4h the embedder sets that variable itself, before it
+imports transformers, unless it is already set. So the comparison to
+rerun when that line or transformers changes is the embedder as shipped
+against `USE_HUB_KERNELS=YES`.
 
 This is a much stronger condition than "the decisions did not change",
 and that is the point. It is free to check, it has no false negatives,
@@ -549,6 +552,52 @@ And one from v4.4.3:
   name is lost. The launchers refuse a batch-file Python by name. Test
   any change to the interpreter search with a `python.bat` first on PATH
   and nothing else, and with `IMGDEDUP_PYTHON` naming one.
+
+And six from v4.4.4h:
+
+- cmd does not load a batch file. It reads the next line from disk, at a
+  byte offset, each time it needs one. A launcher replaced while it
+  waited on Python, on the setup question or at "Press any key" was read
+  on from the old offset in the new text, and started its stage again.
+  So each launcher is one `( )` block from its first long wait to its
+  last line: cmd reads a block whole before it runs any of it. Test a
+  change to one by replacing every `.bat` in the folder during each of
+  its waits, with a few bytes more, a few less and a line appended, and
+  compare with the same run left alone.
+- In that block a value that is set while the block runs is never read
+  with percent signs. A `%NAME%` is pasted in when the block is read, so
+  `%ERRORLEVEL%` is the code from before Python ran. Such a value is read
+  late, as `!NAME!`, with delayed expansion on, and so is every path,
+  which pasted in would lose its `!` there. Delayed expansion is off at
+  each `call` of a helper that picks a Python: those helpers set
+  `PYTHON_CMD` in the caller's scope and run their probes with whatever
+  the caller has switched on, and with it on they lose every `!` in a
+  path. Switch it on before the child starts, not after:
+  `setlocal EnableDelayedExpansion` sets the exit code to 0.
+- An `exit /b N` has to be the last command of its branch. With any
+  command after it in the same block, `cmd /c` ended with exit code 0,
+  whether or not that command ran, while a calling batch and the prompt
+  still saw N. Running the old and the new launchers through the same
+  cases and comparing output and exit codes is what caught it.
+- A typed argument with a quote inside it, such as `"C:\My Photos"\sub`,
+  ends a launcher at its argument line with cmd's own syntax error and
+  exit code 255, and nothing runs. Leave that line alone. Without its
+  `if`, `C:\"R&D"\x` ran the text after the `&` as a command and left
+  the parent folder as the target. Explorer cannot produce these shapes.
+- A console keeps the keys typed while a program is busy, and the next
+  `input()` or `set /p` takes them as its answer. The recycler's two
+  questions empty the keyboard queue first (`drop_typeahead` in the
+  generated `.py`). A test with piped input cannot show this, because a
+  pipe is not a keyboard queue: write the keys into a real console
+  window's input queue before the question appears, leave the output on
+  that console, and see whether the script waits.
+- cmd asks "Terminate batch job (Y/N)?" when it next reads a line of
+  the batch file after a Ctrl+C. A launcher that is one block is asked
+  after its last command, or not at all when it ends with `exit`. Test
+  Ctrl+C with the real stage scripts, which catch it and exit 130: a
+  stand-in dies with a traceback and another code. A generated Ctrl+C
+  event does not cancel a keyboard read that is already waiting, as a
+  typed one does, so a question under test also needs an Enter.
 
 The install paths need a distro-managed Linux: on Arch, Debian 12+,
 Ubuntu 23.04+, Fedora 38+ and Homebrew, pip refuses every install into

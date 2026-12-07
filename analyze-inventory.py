@@ -3332,6 +3332,8 @@ def _run_recycler(td, recs, tier_a, tier_b=(), info_b=None, b_edges=None,
     g['send_to_trash'] = lambda p: (sent.append(
         os.path.relpath(p, td).replace(os.sep, '/')) or (True, 'stub'))
     g['input'] = lambda *_a: answer
+    # the self-test may be run from a console: its keys are not ours to drop
+    g['drop_typeahead'] = lambda: None
     with contextlib.redirect_stdout(io.StringIO()):
         g['main']()
     return sent
@@ -4536,6 +4538,108 @@ def self_test():
         _shn.rmtree(tdn, ignore_errors=True)
     except Exception as exc:
         print('  [FAIL] direct survivor: %s: %s' % (type(exc).__name__, exc))
+        ok = False
+
+    # The recycler's two questions were answered by keys typed before they
+    # were shown: a console keeps what is typed while the files are hashed,
+    # and input() took it. Each question now empties the keyboard queue
+    # first. Run here with a keyboard reported, one X in Tier A and one
+    # suggestion in Tier B, so that both questions are asked.
+    try:
+        import contextlib as _ctq
+        import shutil as _shq
+        import sys as _sysq
+        import tempfile as _tfq
+        import types as _tyq
+        tdq = _tfq.mkdtemp()
+        names_q = ['ka.png', 'ca.png', 'kb.png', 'vb.png']
+        for n, byte in zip(names_q, (b'A', b'A', b'B', b'C')):
+            with open(os.path.join(tdq, n), 'wb') as fh:
+                fh.write(byte * 300)
+        recs_q = [_file_rec(tdq, n) for n in names_q]
+        write_list_and_script(
+            os.path.join(tdq, 'l.txt'), os.path.join(tdq, 'R.py'),
+            os.path.join(tdq, 'R.bat'), os.path.join(tdq, 'R.sh'),
+            recs_q, [(0, [1], [0, 1])], [(2, [3], [2, 3])], tdq)
+        with open(os.path.join(tdq, 'R.py'), encoding='utf-8') as fh:
+            src_q = fh.read()
+        gq = {'__file__': os.path.join(tdq, 'R.py'), '__name__': 'rec_selftest'}
+        exec(compile(src_q, 'R.py', 'exec'), gq)
+        real_drop = gq['drop_typeahead']
+        real_console = gq['stdin_is_console']
+        seen_q = []
+        out_q = io.StringIO()
+        answers_q = iter(['', 'n'])
+
+        def _ask_q(prompt=''):
+            seen_q.append(('ask', len(out_q.getvalue())))
+            return next(answers_q)
+        gq['stdin_is_console'] = lambda: True
+        gq['drop_typeahead'] = lambda: seen_q.append(
+            ('drop', len(out_q.getvalue())))
+        gq['send_to_trash'] = lambda p: (True, 'stub')
+        gq['input'] = _ask_q
+        with _ctq.redirect_stdout(out_q):
+            gq['main']()
+        text_q = out_q.getvalue()
+        # drop, ask, drop, ask - with nothing printed between a drop and its
+        # question, and the second drop AFTER the hash check and its count:
+        # a drain before that long step would leave the keys typed during it
+        drained = ([s[0] for s in seen_q] == ['drop', 'ask', 'drop', 'ask']
+                   and seen_q[0][1] == seen_q[1][1]
+                   and seen_q[2][1] == seen_q[3][1]
+                   and ' verified, ' in text_q[seen_q[1][1]:seen_q[2][1]])
+        print('  [%s] each recycler question drops the keys typed before it'
+              % ('PASS' if drained else 'FAIL'))
+        ok = ok and drained
+
+        # The drain itself, with the recycler's own test for a keyboard, on
+        # both platforms' branches and against stand-ins for stdin and for
+        # the console modules: with a keyboard it empties the queue, and
+        # with piped input it touches nothing, so that a piped answer still
+        # arrives.
+        gq['stdin_is_console'] = real_console
+        drain_ok = True
+        for os_name, modname in (('nt', 'msvcrt'), ('posix', 'termios')):
+            queue_q, touched = [1, 1, 1], []
+            if os_name == 'nt':
+                fake = _tyq.SimpleNamespace(
+                    kbhit=lambda: (touched.append('peek'), bool(queue_q))[1],
+                    getwch=lambda: (touched.append('read'), queue_q.pop())[1])
+            else:
+                fake = _tyq.SimpleNamespace(
+                    TCIFLUSH=0,
+                    tcflush=lambda fd, how: (touched.append('read'),
+                                             queue_q.clear())[0])
+            had = _sysq.modules.get(modname)
+            keep_os, keep_sys = gq['os'], gq['sys']
+            _sysq.modules[modname] = fake
+            gq['os'] = _tyq.SimpleNamespace(name=os_name)
+            try:
+                gq['sys'] = _tyq.SimpleNamespace(stdin=_tyq.SimpleNamespace(
+                    fileno=lambda: 0, isatty=lambda: False))
+                real_drop()
+                left_alone = not touched and len(queue_q) == 3
+                gq['sys'] = _tyq.SimpleNamespace(stdin=None)
+                real_drop()
+                left_alone = left_alone and not touched
+                gq['sys'] = _tyq.SimpleNamespace(stdin=_tyq.SimpleNamespace(
+                    fileno=lambda: 0, isatty=lambda: True))
+                real_drop()
+                emptied = not queue_q and 'read' in touched
+            finally:
+                gq['os'], gq['sys'] = keep_os, keep_sys
+                if had is None:
+                    del _sysq.modules[modname]
+                else:
+                    _sysq.modules[modname] = had
+            drain_ok = drain_ok and left_alone and emptied
+        print('  [%s] the drain empties a keyboard\'s queue and leaves piped input alone'
+              % ('PASS' if drain_ok else 'FAIL'))
+        ok = ok and drain_ok
+        _shq.rmtree(tdq, ignore_errors=True)
+    except Exception as exc:
+        print('  [FAIL] typed-ahead keys: %s: %s' % (type(exc).__name__, exc))
         ok = False
 
     # Parts from another scan run - left behind where a copy is overwritten
@@ -5997,6 +6101,50 @@ def tier_b_reviewed(marks):
     return False
 
 
+def stdin_is_console():
+    """True when the questions below are answered from a keyboard. Input
+    that is piped in, or comes from a file, is not. Windows reports nul as
+    a terminal too: each question then gets end of input and takes its
+    default, which deletes nothing."""
+    try:
+        return sys.stdin is not None and sys.stdin.isatty()
+    except Exception:
+        return False
+
+
+def drop_typeahead():
+    """Throw away the keys typed before a question is shown.
+
+    A console keeps every key typed while this script is still reading the
+    list and hashing the files, and input() took them as the answer to a
+    question that was not on screen yet. Measured in a console window, with
+    the keys typed before Python had started: "q" and Enter answered the
+    Tier B question, and Enter, "n", Enter answered both questions, the
+    second before the count of verified files was shown. A "y" there would
+    have been the yes. So each question first empties the keyboard queue,
+    and is answered by what is typed after it is asked.
+
+    Input that is not a keyboard is left alone: a piped answer has to
+    arrive. A terminal that hands this script a pipe in place of a console
+    is not a keyboard here either, so keys typed ahead in one still arrive.
+    Any failure here leaves the question to be asked as before."""
+    if not stdin_is_console():
+        return
+    try:
+        if os.name == 'nt':
+            import msvcrt
+            # bounded: a key held down refills the queue as fast as it empties
+            for _ in range(100000):
+                if not msvcrt.kbhit():
+                    break
+                msvcrt.getwch()
+        else:
+            import termios
+            termios.tcflush(sys.stdin.fileno(), termios.TCIFLUSH)
+    except Exception:
+        pass
+
+
 def offer_tier_b(marks):
     """Tier B is written unmarked, so acting on it used to mean editing
     hundreds of lines by hand. Offer the bulk answer for that case only.
@@ -6016,11 +6164,7 @@ def offer_tier_b(marks):
             if e.get('sd') and marks.get(e['rel']) != 'X']
     if not pend:
         return marks
-    try:
-        interactive = sys.stdin is not None and sys.stdin.isatty()
-    except Exception:
-        interactive = False
-    if not interactive:
+    if not stdin_is_console():
         print('')
         print('  Tier B: untouched, %d flagged file%s kept. Using the list '
               'as it is.' % (len(pend), '' if len(pend) == 1 else 's'))
@@ -6045,6 +6189,7 @@ def offer_tier_b(marks):
     print('  Marking per file in the report is more precise, and stops this '
           'prompt.')
     print('')
+    drop_typeahead()
     try:
         a = input('  Choose: ').strip().lower()
     except (EOFError, KeyboardInterrupt):
@@ -6225,6 +6370,7 @@ def main():
             print('  Nothing survived verification. Done.')
         print('')
         return 0
+    drop_typeahead()
     try:
         answer = input('  Send these to the trash? (y/N) ')
     except EOFError:
@@ -6332,31 +6478,50 @@ if defined _SEEN set "PYCMD=python"
 if not defined PYCMD goto :nopython
 
 :run
-%PYCMD% "%~dpn0.py"
-set "_RC=%ERRORLEVEL%"
-echo.
-pause
-exit /b %_RC%
+rem  One block from the launch to the exit. cmd does not load a batch
+rem  file: it reads the next line from disk each time it needs one, at a
+rem  byte offset. A new analysis writes this file again. Replaced while
+rem  it waited by a copy a few bytes longer or shorter, it was read on
+rem  from the old offset in the new text, and the .py started a second
+rem  time. A block is read whole before any of it runs. The exit code and
+rem  the .py's path are read late, as !NAME!: a value written with
+rem  percent signs is pasted in before the .py has run, and with delayed
+rem  expansion on it loses a "!" in a folder name.
+set "_PY=%~dpn0.py"
+(
+    setlocal EnableDelayedExpansion
+    !PYCMD! "!_PY!"
+    set "_RC=!ERRORLEVEL!"
+    echo.
+    pause
+    exit /b !_RC!
+)
 
 :nopy
-echo [FAIL] Not found next to this file: "%~n0.py"
-echo.
-pause
-exit /b 1
+(
+    echo [FAIL] Not found next to this file: "%~n0.py"
+    echo.
+    pause
+    exit /b 1
+)
 
 :shim
-echo [FAIL] "python" on PATH is a batch file, not python.exe, and cannot be
-echo        run from here. Set IMGDEDUP_PYTHON to the real python.exe.
-echo.
-pause
-exit /b 1
+(
+    echo [FAIL] "python" on PATH is a batch file, not python.exe, and cannot be
+    echo        run from here. Set IMGDEDUP_PYTHON to the real python.exe.
+    echo.
+    pause
+    exit /b 1
+)
 
 :nopython
-echo [FAIL] No Python found. Install Python 3 from python.org, or set
-echo        IMGDEDUP_PYTHON to a python.exe.
-echo.
-pause
-exit /b 1
+(
+    echo [FAIL] No Python found. Install Python 3 from python.org, or set
+    echo        IMGDEDUP_PYTHON to a python.exe.
+    echo.
+    pause
+    exit /b 1
+)
 '''
 
 

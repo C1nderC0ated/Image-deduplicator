@@ -14,7 +14,9 @@ rem
 rem  Usage:  call "%%TOOLDIR%%_offer-setup.bat" "<probe code>"
 rem  On return PYTHON_CMD is set if the stage can now run.
 rem
-rem  No setlocal: PYTHON_CMD must survive back into the caller.
+rem  No setlocal around the file: PYTHON_CMD must survive back into the
+rem  caller. The one setlocal below, around the answer, is closed again
+rem  before the re-probe sets PYTHON_CMD.
 rem ----------------------------------------------------------------------
 set "_OS_PROBE=%~1"
 set "_OS_PY="
@@ -78,33 +80,43 @@ echo  running it - nothing is installed without your say-so.
 echo ======================================================================
 echo.
 set "_OS_ANS="
-set /p _OS_ANS="Run setup now? (Y/N): "
-rem  Quotes come out before the answer is compared: a lone double quote
-rem  typed here unbalanced the comparison, and the whole launcher died with
-rem  "The syntax of the command is incorrect." The strip has its own guard
-rem  line: on an empty answer it would put a stray quote IN instead.
-if not defined _OS_ANS goto :os_skip
-set "_OS_ANS=%_OS_ANS:"=%"
-if /I "%_OS_ANS%"=="Y" goto :os_run
-if /I "%_OS_ANS%"=="YES" goto :os_run
-:os_skip
-echo.
-echo Skipped. You can run it any time:
-echo    %_OS_PY% "%~dp0_setup.py"
-echo.
-exit /b 1
-
-:os_run
-%_OS_PY% "%~dp0_setup.py"
-echo.
-rem Re-probe: the stage may be runnable now.
-call "%%TOOLDIR%%_pick-python.bat" "%_OS_PROBE%"
-if defined PYTHON_CMD (
-    echo Setup finished - continuing.
-    echo.
-    exit /b 0
+set "_OS_SETUP=%~dp0_setup.py"
+rem  One block from the question to the end, so that nothing is read from
+rem  this file after a wait: see Find-Duplicates.bat. The answer and the
+rem  setup command are read late, as !NAME!. That also keeps a typed quote
+rem  out of the comparison: read with percent signs, a lone double quote
+rem  unbalanced it, and the whole launcher died with "The syntax of the
+rem  command is incorrect." Quotes still come out of the answer first, so
+rem  a quoted Y counts, and only when there is an answer to take them out
+rem  of. Delayed expansion is off again before the re-probe, which calls
+rem  a helper.
+(
+    set /p _OS_ANS="Run setup now? (Y/N): "
+    setlocal EnableDelayedExpansion
+    if defined _OS_ANS set "_OS_ANS=!_OS_ANS:"=!"
+    set "_OS_GO="
+    if /I "!_OS_ANS!"=="Y" set "_OS_GO=1"
+    if /I "!_OS_ANS!"=="YES" set "_OS_GO=1"
+    if not defined _OS_GO (
+        echo.
+        echo Skipped. You can run it any time:
+        echo    !_OS_PY! "!_OS_SETUP!"
+        echo.
+        exit /b 1
+    ) else (
+        !_OS_PY! "!_OS_SETUP!"
+        endlocal
+        echo.
+        call "%%TOOLDIR%%_pick-python.bat" "%_OS_PROBE%"
+        if defined PYTHON_CMD (
+            echo Setup finished - continuing.
+            echo.
+            exit /b 0
+        ) else (
+            echo.
+            echo Still not runnable. Run Check-Image-Tools.bat for a full report.
+            echo.
+            exit /b 1
+        )
+    )
 )
-echo.
-echo Still not runnable. Run Check-Image-Tools.bat for a full report.
-echo.
-exit /b 1
