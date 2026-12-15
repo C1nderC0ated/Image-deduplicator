@@ -33,15 +33,24 @@ echo It is empty or names a batch file. Neither can be used as the Python
 echo here: set IMGDEDUP_PYTHON to python.exe itself.
 echo.
 :wn_launcher
+rem  "py -3" only when "py -0" lists some Python 3, and "where py" before
+rem  the pipe: see _pick-python.bat.
 where py >nul 2>&1
-if %ERRORLEVEL% equ 0 (
-    echo --- py -3 ---
-    py -3 -c "%PROBE%" 2>&1
-    echo.
-) else (
-    echo --- py launcher not installed ---
-    echo.
-)
+if errorlevel 1 goto :wn_no_py
+py -0 <nul 2>nul | findstr /r /c:"^ -V:3\.[0-9]" /c:"^ -3\.[0-9]" >nul
+if errorlevel 1 goto :wn_py_empty
+echo --- py -3 ---
+py -3 -c "%PROBE%" <nul 2>&1
+echo.
+goto :wn_venv
+:wn_py_empty
+echo --- py launcher: py -0 lists no Python 3 of its own ---
+echo.
+goto :wn_venv
+:wn_no_py
+echo --- py launcher not installed ---
+echo.
+:wn_venv
 if exist "%~dp0.venv\Scripts\python.exe" (
     echo --- .venv beside the toolkit ---
     "%~dp0.venv\Scripts\python.exe" -c "%PROBE%" 2>&1

@@ -3,7 +3,81 @@
 Honest history, bugs included: each fix names what actually went wrong,
 because half of these guards only exist since something broke for real.
 
-## v4.4.4h — 2026-12-08 (current)
+## v4.4.4j — 2026-12-15 (current)
+
+**The launchers ask `py` only for a Python that is installed, and
+`Find-Duplicates.bat` runs from a folder with `%F` in its path. Detection
+is unchanged.** The launchers had been ported to another project,
+Audio-deduplicator. A review of that port found both bugs in lines that
+had come from here as they were.
+
+What was wrong:
+
+- **`_pick-python.bat` ran `py -3.15` down to `py -3.9`, then `py -3`,
+  without looking at what was installed.** According to Python's
+  documentation, the `py` launcher tries to install a missing version
+  from the Microsoft Store when `PYLAUNCHER_ALLOW_INSTALL` is set, and
+  the newer Python install manager installs a Python by itself when there
+  is none yet. The output of these calls went to `nul`, so nothing of
+  that was on screen, and the calls could read the keyboard. v4.4.4h's
+  launchers were run with a stand-in `py.exe` that lists 3.12 and 3.11,
+  and that offers to install any other version. They asked it for all
+  seven versions. The first offer, for 3.15, took the `y` that was first
+  in the input. `_offer-setup.bat` and `_why-no-python.bat` ran `py -3`
+  without looking, too.
+- **The generated `Recycle-Duplicates.bat` ran `py -3` whenever `py` was
+  there.** With a `py` that lists no Python 3 of its own the recycler did
+  not start, and a working `python` on PATH was not tried.
+- **`Find-Duplicates.bat` stopped in a folder with `%F` in its path**,
+  such as one named `100%Fun`. It looks for the toolkit's files in a
+  `for` loop over `%%F`, and cmd put the loop's value into the folder's
+  name as well. It said that `collect-image-inventory.py` was not there.
+  The other four launchers look outside a loop, and they ran.
+
+What changed:
+
+- **`py` is asked only for versions that `py -0` lists**, and `py -3` is
+  run only when it lists some Python 3. While a launcher looks for a
+  Python, `py` reads from `nul`, not from the keyboard. After `py` the
+  search goes on to a `.venv` and to `python` on PATH, as before. When no
+  Python is found, the report says if `py -0` lists no Python 3. The
+  extra look takes time: on one PC the pick went from 0.30 to 0.34
+  seconds, and from 0.67 to 0.75 when no Python passed.
+- **`Recycle-Duplicates.bat` does the same, and tries `python` on PATH
+  next.** An analysis writes the new one. A recycler that an older
+  version wrote is not changed by this update.
+- **The file check in `Find-Duplicates.bat` reads the folder late**, as
+  `!TOOLDIR!`, after cmd has put in the loop's value.
+
+What was measured again and is unchanged:
+
+- **A typed argument with a quote inside it**, such as
+  `"C:\My Photos"\sub`. The entry for v4.4.4h says that the launcher ends
+  there and nothing runs. One shape gets through: for `"R&D"\"a & b"` the
+  launcher takes the folder `R&D\` and cmd tries to run `b"` as a
+  command. A second rewrite of the line, with `call set`, read every test
+  folder right and was still refused. It ran a file named `set.bat` from
+  the current folder or from PATH, and with that switched off, an escaped
+  `>` in the argument made a file. Explorer cannot produce these shapes.
+
+Checks: 48 new ones run the launchers and a generated recycler with the
+stand-in `py.exe`, with no `py` at all, and from a folder named
+`tk (x86) & b!ng ^c %d% 100%Fun`. 32 of them fail on v4.4.4h. The fixes
+were then taken out in 17 ways, one at a time, and each was caught. The
+588 cases from v4.4.4h give the same output, exit code and stage
+arguments with the old and the new launchers. All eight launchers and a
+generated `Recycle-Duplicates.bat` pass the windows-shell-dev checker's
+strict analyzer, menu scan and byte report. Its list has 126 pitfalls,
+two more than at the last check, and neither new one calls for a change.
+In `analyze-inventory.py` only the text of the generated `.bat` changed.
+The self-test has 89 checks and passes on Python 3.9 and 3.14, and the
+mutation suite caught 28 of 28. The doctor, Collect and Analyze were
+also run with the real scripts from a folder named `tk 100%Fun`, with
+Python 3.14 found through `py`. Not run: Python 3.15, a real install by
+`py`, Linux and macOS. There, the one difference is the text of the
+`.bat` that an analysis writes.
+
+## v4.4.4h — 2026-12-08
 
 **A launcher that is replaced while it waits no longer goes wrong, the
 recycler's questions no longer take keys typed before they are shown,

@@ -11,7 +11,8 @@ rem           PICK_ERR     1 when nothing matched, 0 otherwise
 rem
 rem  Order, most trusted first:
 rem     1. %IMGDEDUP_PYTHON%      explicit override, always wins
-rem     2. py -3.15 .. -3.9       the launcher, newest first
+rem     2. py -3.15 .. -3.9       the launcher, newest first, then py -3;
+rem                               only versions that "py -0" lists
 rem     3. .venv beside this file - what setup builds when it has to make
 rem        one. Uncommon on Windows (that is mainly the PEP 668 route, and
 rem        Windows ships no marker) but reachable: setup offers the venv
@@ -38,6 +39,19 @@ rem  Every probe passed in here must be FUNCTIONAL - it has to call into
 rem  the package, not just name it: a gutted install (folders survive,
 rem  files deleted) still imports fine as an empty namespace package, and
 rem  that fooled this toolkit once.
+rem
+rem  "py" is asked only for versions that "py -0" lists, "py -3" only when
+rem  it lists some Python 3 of its own, and every call reads from nul. For
+rem  a version that is not installed, the py launcher tries the Microsoft
+rem  Store when PYLAUNCHER_ALLOW_INSTALL is set, and the newer Python
+rem  install manager installs one by itself when there is none yet. Behind
+rem  ">nul" nobody saw that, and a question from it took the next key
+rem  typed. A listed version may carry a suffix, as in -V:3.12-arm64 or
+rem  -V:3.12-32; "py -3.12" runs those too.
+rem
+rem  Each "py -0" pipe runs only after "where py" has found one: a pipe
+rem  whose first command does not exist ends the whole batch file, its
+rem  caller included, with exit code 255 and no message.
 rem
 rem  No setlocal: this runs in the caller's variable scope on purpose, so
 rem  PYTHON_CMD survives the return without endlocal tricks.
@@ -97,7 +111,9 @@ rem  It stays BELOW the explicit list rather than replacing it: the list is
 rem  ordered newest-first on purpose and each entry is probed functionally,
 rem  so if the newest interpreter cannot import what a stage needs, an older
 rem  one still wins. `py -3` alone would take the newest and stop.
-py -3 -c "%_PP_PROBE%" >nul 2>&1
+py -0 <nul 2>nul | findstr /r /c:"^ -V:3\.[0-9]" /c:"^ -3\.[0-9]" >nul
+if errorlevel 1 goto :pp_venv
+py -3 -c "%_PP_PROBE%" <nul >nul 2>&1
 if errorlevel 1 goto :pp_venv
 if not errorlevel 0 goto :pp_venv
 set "PYTHON_CMD=py -3"
@@ -139,7 +155,9 @@ goto :pp_fail
 
 :pp_try_ver
 if defined PYTHON_CMD exit /b 0
-py -%1 -c "%_PP_PROBE%" >nul 2>&1
+py -0 <nul 2>nul | findstr /l /c:"-V:%1 " /c:"-V:%1-" /c:"-V:%1[" /c:" -%1-" /c:" -%1 " >nul
+if errorlevel 1 exit /b 0
+py -%1 -c "%_PP_PROBE%" <nul >nul 2>&1
 if errorlevel 1 exit /b 0
 if not errorlevel 0 exit /b 0
 set "PYTHON_CMD=py -%1"

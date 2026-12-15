@@ -6464,8 +6464,15 @@ echo [WARN] IMGDEDUP_PYTHON cannot run Python - trying the others:
 echo        "%IMGDEDUP_PYTHON:"=%"
 :pick
 where py >nul 2>&1
-if not errorlevel 1 set "PYCMD=py -3"
-if defined PYCMD goto :run
+if errorlevel 1 goto :pick_path
+rem  "py -3" only when "py -0" lists some Python 3 of its own, as the
+rem  launchers do: asked for one when there is none, py can install it
+rem  by itself, and a "python" on PATH was never tried.
+py -0 <nul 2>nul | findstr /r /c:"^ -V:3\.[0-9]" /c:"^ -3\.[0-9]" >nul
+if errorlevel 1 goto :pick_path
+set "PYCMD=py -3"
+goto :run
+:pick_path
 set "_EXT="
 set "_SEEN="
 for /f "delims=" %%P in ('where python 2^>nul') do if not defined _SEEN (

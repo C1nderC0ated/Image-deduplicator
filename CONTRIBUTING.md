@@ -581,9 +581,12 @@ And six from v4.4.4h:
   cases and comparing output and exit codes is what caught it.
 - A typed argument with a quote inside it, such as `"C:\My Photos"\sub`,
   ends a launcher at its argument line with cmd's own syntax error and
-  exit code 255, and nothing runs. Leave that line alone. Without its
-  `if`, `C:\"R&D"\x` ran the text after the `&` as a command and left
-  the parent folder as the target. Explorer cannot produce these shapes.
+  exit code 255, and nothing runs. One shape gets through:
+  `"R&D"\"a & b"` takes the folder `R&D\` and runs `b"`. Leave that line
+  alone. Without its `if`, `C:\"R&D"\x` ran the text after the `&` as a
+  command and left the parent folder as the target. A rewrite with
+  `call set` ran a `set.bat` from the current folder or from PATH, and
+  made a file for an escaped `>`. Explorer cannot produce these shapes.
 - A console keeps the keys typed while a program is busy, and the next
   `input()` or `set /p` takes them as its answer. The recycler's two
   questions empty the keyboard queue first (`drop_typeahead` in the
@@ -598,6 +601,20 @@ And six from v4.4.4h:
   stand-in dies with a traceback and another code. A generated Ctrl+C
   event does not cancel a keyboard read that is already waiting, as a
   typed one does, so a question under test also needs an Enter.
+
+And two from v4.4.4j:
+
+- `py` is asked only for a version that `py -0` lists, and it reads from
+  `nul`. Asked for another one, it can install a Python, with its output
+  hidden by the probe. Put a `where py` before each `py -0` pipe: a pipe
+  whose first command does not exist ended the whole batch file and its
+  caller, with exit code 255 and no message. Test a change to the search
+  with a stand-in `py` that lists one or two versions and logs each call.
+  It has to be an `.exe`, because a batch file run without `call` never
+  returns.
+- A path in the body of a `for` loop is read late, as `!TOOLDIR!`. cmd
+  puts the loop's value in for every `%F` it finds there, the one in a
+  folder name included. Test from a folder named `100%Fun`.
 
 The install paths need a distro-managed Linux: on Arch, Debian 12+,
 Ubuntu 23.04+, Fedora 38+ and Homebrew, pip refuses every install into

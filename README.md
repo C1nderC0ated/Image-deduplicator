@@ -708,9 +708,10 @@ Python scripts offer more:
 | `--self-test` | — | run the invariant + sweep-equality tests and exit |
 
 **Interpreter choice.** The `.bat` launchers call `_pick-python.bat`,
-which tries `py -3.15` … `py -3.9`, then `py -3`, then a `.venv` beside the
-toolkit, then `python`; `imgdedup.sh` probes `.venv`, `python3.15` …
-`python3.9`, then `python3`/`python`. Both try `IMGDEDUP_PYTHON` first (it
+which tries `py -3.15` … `py -3.9`, then `py -3` (only versions that
+`py -0` lists), then a `.venv` beside the toolkit, then `python`;
+`imgdedup.sh` probes `.venv`, `python3.15` … `python3.9`, then
+`python3`/`python`. Both try `IMGDEDUP_PYTHON` first (it
 wins whenever it passes the probe; a failing override is reported and the
 search continues) and probe *functionally*: the candidate must actually
 import and call into the packages the stage needs. To pin an interpreter
@@ -964,7 +965,7 @@ the toolkit through an AI agent, with its own README.
 
 ## Version
 
-**v4.4.4h** (2026-12-08). Full history, including every bug and what it
+**v4.4.4j** (2026-12-15). Full history, including every bug and what it
 taught the tool, lives in [CHANGES.md](CHANGES.md).
 
 Changing it? [CONTRIBUTING.md](CONTRIBUTING.md) has the standard a change

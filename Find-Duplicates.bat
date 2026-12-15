@@ -63,8 +63,15 @@ rem  empty namespace package, and that has fooled this toolkit before.
 rem  Same probe Embed-Images.bat and imgdedup.sh already use.
 set "TPROBE=from PIL import Image; import torch, transformers; assert torch.__file__ and transformers.__file__; torch.zeros(1)"
 
+rem  The folder is read late, as !TOOLDIR!. The loop puts its name in for
+rem  "%%F" first, so a "%%F" in the folder's own path (a folder named
+rem  "100%%Fun") is left as it is. Written with percent signs it was
+rem  replaced too, and every file was reported missing. The bare name in
+rem  the current folder would not do: cmd cannot change into a network path
+rem  (\\server\share), so the cd above fails there.
+setlocal EnableDelayedExpansion
 for %%F in (collect-image-inventory.py analyze-inventory.py _pick-python.bat) do (
-    if not exist "%~dp0%%F" (
+    if not exist "!TOOLDIR!%%F" (
         echo [FAIL] %%F was not found next to this .bat.
         echo        Keep the whole folder together.
         echo.
@@ -73,6 +80,7 @@ for %%F in (collect-image-inventory.py analyze-inventory.py _pick-python.bat) do
         exit /b 1
     )
 )
+endlocal
 
 call "%%TOOLDIR%%_pick-python.bat" "%PROBE%"
 

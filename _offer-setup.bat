@@ -38,10 +38,16 @@ if /i "%_OS_OV:~-4%"==".cmd" goto :os_launcher
 "%IMGDEDUP_PYTHON:"=%" -c "import sys" >nul 2>&1
 if errorlevel 0 if not errorlevel 1 set _OS_PY="%IMGDEDUP_PYTHON:"=%"
 :os_launcher
-if not defined _OS_PY (
-    py -3 -c "import sys" >nul 2>&1
-    if errorlevel 0 if not errorlevel 1 set "_OS_PY=py -3"
-)
+rem  "py -3" only when "py -0" lists some Python 3, and "where py" before
+rem  the pipe: see _pick-python.bat.
+if defined _OS_PY goto :os_path
+where py >nul 2>&1
+if errorlevel 1 goto :os_path
+py -0 <nul 2>nul | findstr /r /c:"^ -V:3\.[0-9]" /c:"^ -3\.[0-9]" >nul
+if errorlevel 1 goto :os_path
+py -3 -c "import sys" <nul >nul 2>&1
+if errorlevel 0 if not errorlevel 1 set "_OS_PY=py -3"
+:os_path
 set "_OS_EXT="
 set "_OS_SEEN="
 for /f "delims=" %%P in ('where python 2^>nul') do if not defined _OS_SEEN (
